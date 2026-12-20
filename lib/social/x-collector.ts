@@ -243,7 +243,7 @@ export async function collectTrustedXSignals(params?: {
               publishedAt.toISOString(),
             rawData: {
               provider:
-                'twitterapi.io',
+                tweet.provider,
               tweetId: tweet.id,
               authorUsername:
                 tweet.authorUsername,

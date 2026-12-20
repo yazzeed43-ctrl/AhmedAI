@@ -3,6 +3,7 @@ const TWITTERAPI_IO_BASE = 'https://api.twitterapi.io';
 const ADVANCED_SEARCH_PATH = '/twitter/tweet/advanced_search';
 
 export interface XProviderTweet {
+  provider: 'twitterapi.io' | 'blipbird';
   id: string;
   text: string;
   createdAt: string;
@@ -25,7 +26,13 @@ interface RawTwitterApiIoSearchResponse {
   tweets?: RawTwitterApiIoTweet[];
 }
 
-function getApiKey(): string {
+function getApiKey(blipbird: boolean): string {
+  if (blipbird) {
+    const key = process.env.BLIPBIRD_API_KEY?.trim();
+    if (!key) throw new Error('BLIPBIRD_API_KEY غير موجود بمتغيرات البيئة');
+    return key;
+  }
+
   const key = process.env.TWITTERAPI_IO_KEY;
   if (!key) throw new Error('TWITTERAPI_IO_KEY غير موجود بمتغيرات البيئة');
   return key;
@@ -59,7 +66,7 @@ export async function fetchNewTweetsForUser(params: {
     sinceUnixSeconds < 0 ||
     untilUnixSeconds <= sinceUnixSeconds
   ) {
-    throw new Error('نافذة TwitterAPI.io الزمنية غير صالحة');
+    throw new Error('نافذة X الزمنية غير صالحة');
   }
 
   const query =
@@ -67,7 +74,9 @@ export async function fetchNewTweetsForUser(params: {
     `since_time:${sinceUnixSeconds} ` +
     `until_time:${untilUnixSeconds}`;
 
-  const url = new URL(`${TWITTERAPI_IO_BASE}${ADVANCED_SEARCH_PATH}`);
+  const blipbird = process.env.X_SIGNALS_PROVIDER === 'blipbird';
+  const provider = blipbird ? 'blipbird' : 'twitterapi.io';
+  const url = new URL(ADVANCED_SEARCH_PATH, blipbird ? 'https://api.blipbird.com' : TWITTERAPI_IO_BASE);
   url.searchParams.set('query', query);
   url.searchParams.set('queryType', 'Latest');
 
@@ -75,21 +84,21 @@ export async function fetchNewTweetsForUser(params: {
 
   try {
     response = await fetch(url.toString(), {
-      headers: { 'X-API-Key': getApiKey() },
+      headers: { 'X-API-Key': getApiKey(blipbird) },
+      redirect: 'error',
       cache: 'no-store',
       signal: AbortSignal.timeout(15_000),
     });
   } catch (error: unknown) {
     console.error(
-      `TwitterAPI.io fetch threw: query="${query}" error=${errorMessage(error)}`
+      `${provider} fetch threw: query="${query}" error=${errorMessage(error)}`
     );
     return [];
   }
 
   if (!response.ok) {
-    const bodyText = await response.text().catch(() => '');
     console.error(
-      `TwitterAPI.io HTTP error: query="${query}" status=${response.status} body=${bodyText}`
+      `${provider} HTTP error: query="${query}" status=${response.status}`
     );
     return [];
   }
@@ -100,7 +109,7 @@ export async function fetchNewTweetsForUser(params: {
     data = await response.json();
   } catch (error: unknown) {
     console.error(
-      `TwitterAPI.io response JSON parse failed: query="${query}" error=${errorMessage(error)}`
+      `${provider} response JSON parse failed: query="${query}" error=${errorMessage(error)}`
     );
     return [];
   }
@@ -115,6 +124,7 @@ export async function fetchNewTweetsForUser(params: {
     if (!text) continue;
 
     uniqueTweets.set(tweet.id, {
+      provider,
       id: tweet.id,
       text,
       createdAt: tweet.createdAt,
